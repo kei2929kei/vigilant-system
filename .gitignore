@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+build/
+
+# iOS
+ios/App/Pods/
+ios/App/Podfile.lock
+*.xcuserstate
+*.xcworkspace/xcuserdata/
+
+# Android (for future)
+android/.gradle/
+android/build/
+android/app/build/
+
+# Capacitor
+*.orig
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
