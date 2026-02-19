@@ -94,7 +94,7 @@ body{font-family:system-ui,sans-serif;background:var(--bg);color:#fff;display:fl
 .board-wrap.main{flex:3;border:2px solid rgba(0,245,255,.3)}
 .board-wrap.sub{flex:1;border:2px solid rgba(255,45,149,.2);opacity:.8}
 .board-wrap canvas{width:100%;height:100%;display:block}
-.danger-zone{position:absolute;top:0;left:0;right:0;height:8.33%;background:linear-gradient(180deg,rgba(255,0,100,.25),transparent);pointer-events:none}
+.danger-zone{display:none}
 .chain-display{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);background:var(--cyan);color:#000;padding:4px 12px;border-radius:8px;font-weight:700;font-size:12px;display:none;z-index:5}
 .chain-display.show{display:block;animation:chainBounce .3s ease-out}
 @keyframes chainBounce{0%{transform:translateX(-50%) scale(.7)}60%{transform:translateX(-50%) scale(1.1)}100%{transform:translateX(-50%) scale(1)}}
@@ -151,7 +151,7 @@ body{font-family:system-ui,sans-serif;background:var(--bg);color:#fff;display:fl
 <div class="setting"><span>SOUND</span><div class="toggle on" id="sndToggle" onclick="Sound.toggle()"></div></div>
 <div class="setting"><span>HIGH SCORE</span><span class="hi" id="hiScore">0</span></div>
 </div>
-<div class="kbd-hint"><span>Arrow</span> move <span>Z</span> swap <span>X</span> swap back</div>
+<div class="kbd-hint"><span>Arrow</span> move <span>Z</span> select <span>Arrow</span> swap <span>X</span> cancel</div>
 </div>
 
 <div id="onlineMenu" class="screen">
@@ -213,7 +213,6 @@ body{font-family:system-ui,sans-serif;background:var(--bg);color:#fff;display:fl
 <div class="score-box p2"><div class="score-label" id="p2Label">CPU</div><div class="score-val" id="p2Score">0</div></div>
 </div>
 <div class="info-box"><div class="info-label">TIME</div><div class="info-val" id="gameTimer">0:00</div></div>
-<div class="info-box"><div class="info-label">SPEED</div><div class="info-val" id="speedLvl">1</div></div>
 </div>
 <div class="boards">
 <div class="board-wrap main"><div class="danger-zone"></div><canvas id="cv1"></canvas><div class="chain-display" id="chain1"></div><div class="combo-text" id="combo1"></div><div class="warning-overlay" id="warn1"></div><div class="junk-indicator" id="junk1"></div></div>
@@ -240,7 +239,7 @@ const firebaseConfig = {
 };
 
 // ============ CONSTANTS ============
-const R=12,C=6,COLORS=6,BASE_RISE=12,FALL_T=150,SWAP_T=80,MATCH_T=200,POP_T=120;
+const R=8,C=6,COLORS=6,BASE_RISE=12,FALL_T=150,SWAP_T=80,MATCH_T=200,POP_T=120;
 const CLR=[['#ff4757','#ff6b81'],['#2ed573','#7bed9f'],['#ffa502','#ffda79'],['#3742fa','#70a1ff'],['#a55eea','#d6a4ff'],['#00d2d3','#81ecec']];
 const SYM=['♥','♦','★','●','◆','▲'];
 
@@ -484,7 +483,7 @@ const oppKey=this.isHost?'guest':'host';
 const movesRef=this.gameRef.child(oppKey+'Moves');
 this.addListener(movesRef,'child_added',snap=>{
 const m=snap.val();
-if(m&&Game.board2)Game.board2.doSwap(m.r,m.c1,m.c2);
+if(m&&Game.board2)Game.board2.doSwap(m.r1,m.c1,m.r2,m.c2);
 });
 
 const junkRef=this.gameRef.child(myKey+'Junk');
@@ -514,10 +513,10 @@ if(oppDisconnected){UI.toast('Opponent disconnected','error');Game.onlineEnd(tru
 this.gameRef.child('status').onDisconnect().set(this.isHost?'hostDisconnect':'guestDisconnect');
 },
 
-sendMove(r,c1,c2){
+sendMove(r1,c1,r2,c2){
 if(!this.gameRef)return;
 const myKey=this.isHost?'host':'guest';
-this.gameRef.child(myKey+'Moves').push({r,c1,c2,t:Date.now()});
+this.gameRef.child(myKey+'Moves').push({r1,c1,r2,c2,t:Date.now()});
 },
 
 sendJunk(n){
@@ -566,10 +565,10 @@ nextInt(max){return Math.floor(this.next()*max)}
 class Board{
 constructor(cvId,main){this.cv=UI.$(cvId);this.x=this.cv.getContext('2d');this.main=main;this.cw=0;this.ch=0;this.rng=null;this.particles=new Particles();this.resize();this.reset()}
 resize(){const r=this.cv.parentElement.getBoundingClientRect(),d=devicePixelRatio||1;this.cv.width=r.width*d;this.cv.height=r.height*d;this.cv.style.width=r.width+'px';this.cv.style.height=r.height+'px';this.x.scale(d,d);this.cw=r.width/C;this.ch=r.height/R;this.pw=r.width;this.ph=r.height}
-reset(){this.g=Array(R).fill(0).map(()=>Array(C).fill(-1));this.rise=0;this.sc=0;this.chain=0;this.maxChain=0;this.junk=0;this.anim=[];this.match=new Set();this.matchT=0;this.proc=false;this.particles=new Particles();this.curR=R-3;this.curC=2}
+reset(){this.g=Array(R).fill(0).map(()=>Array(C).fill(-1));this.rise=0;this.sc=0;this.chain=0;this.maxChain=0;this.junk=0;this.anim=[];this.match=new Set();this.matchT=0;this.proc=false;this.particles=new Particles();this.sel=null;this.curR=Math.floor(R/2);this.curC=Math.floor(C/2)}
 init(seed){
 this.rng=seed!==undefined?new SeededRandom(seed):null;
-for(let r=R-5;r<R;r++)for(let c=0;c<C;c++)this.g[r][c]=this.randColor();
+for(let r=0;r<R;r++)for(let c=0;c<C;c++)this.g[r][c]=this.randColor();
 this.noMatch();
 }
 randColor(){return this.rng?this.rng.nextInt(COLORS):Math.floor(Math.random()*COLORS)}
@@ -578,9 +577,9 @@ isMatch(r,c){const v=this.g[r][c];if(v<0)return false;let h=1,vt=1;for(let i=c-1
 addAnim(r,c,tp,dur,data={}){this.anim=this.anim.filter(a=>!(a.r===r&&a.c===c&&a.tp===tp));this.anim.push({r,c,tp,dur,st:performance.now(),...data})}
 getAnim(r,c,tp){return this.anim.find(a=>a.r===r&&a.c===c&&(!tp||a.tp===tp))}
 falling(){return this.anim.some(a=>a.tp==='fall')}
-canSwap(r,c1,c2){if(r<0||r>=R||c1<0||c1>=C||c2<0||c2>=C)return false;const v1=this.g[r][c1],v2=this.g[r][c2];if(v1<0&&v2<0)return false;if(v1===99&&v2===99)return false;if(v1===v2)return false;if(this.getAnim(r,c1,'swap')||this.getAnim(r,c2,'swap'))return false;if(this.match.has(r*C+c1)||this.match.has(r*C+c2))return false;return true}
-doSwap(r,c1,c2){if(!this.canSwap(r,c1,c2))return false;const v1=this.g[r][c1],v2=this.g[r][c2];this.g[r][c1]=v2;this.g[r][c2]=v1;if(v1>=0)this.addAnim(r,c2,'swap',SWAP_T,{fc:c1});if(v2>=0)this.addAnim(r,c1,'swap',SWAP_T,{fc:c2});Sound.swap();return true}
-gravity(){if(this.falling()||this.match.size>0||this.proc)return;for(let c=0;c<C;c++){let wr=R-1;for(let r=R-1;r>=0;r--){const v=this.g[r][c];if(v>=0){if(r!==wr){this.g[wr][c]=v;this.g[r][c]=-1;this.addAnim(wr,c,'fall',FALL_T*(wr-r),{fr:r})}wr--}}}}
+canSwap(r1,c1,r2,c2){if(r1<0||r1>=R||c1<0||c1>=C||r2<0||r2>=R||c2<0||c2>=C)return false;if(Math.abs(r1-r2)+Math.abs(c1-c2)!==1)return false;const v1=this.g[r1][c1],v2=this.g[r2][c2];if(v1<0&&v2<0)return false;if(v1===99&&v2===99)return false;if(v1===v2)return false;if(this.getAnim(r1,c1,'swap')||this.getAnim(r2,c2,'swap'))return false;if(this.match.has(r1*C+c1)||this.match.has(r2*C+c2))return false;return true}
+doSwap(r1,c1,r2,c2){if(!this.canSwap(r1,c1,r2,c2))return false;const v1=this.g[r1][c1],v2=this.g[r2][c2];this.g[r1][c1]=v2;this.g[r2][c2]=v1;if(v1>=0)this.addAnim(r2,c2,'swap',SWAP_T,{fr:r1,fc:c1});if(v2>=0)this.addAnim(r1,c1,'swap',SWAP_T,{fr:r2,fc:c2});Sound.swap();return true}
+gravity(){if(this.falling()||this.match.size>0||this.proc)return;for(let c=0;c<C;c++){let wr=R-1;for(let r=R-1;r>=0;r--){const v=this.g[r][c];if(v>=0){if(r!==wr){this.g[wr][c]=v;this.g[r][c]=-1;this.addAnim(wr,c,'fall',FALL_T*(wr-r),{fr:r})}wr--}}for(let r=wr;r>=0;r--){this.g[r][c]=this.randColor();this.addAnim(r,c,'fall',FALL_T*(wr-r+1),{fr:r-(wr-r+1)})}}}
 findMatch(){if(this.falling()||this.match.size>0||this.proc)return;const m=new Set();for(let r=0;r<R;r++)for(let c=0;c<C;c++){const v=this.g[r][c];if(v<0||v===99)continue;const hg=[{r,c}];for(let i=c+1;i<C&&this.g[r][i]===v;i++)hg.push({r,c:i});if(hg.length>=3)hg.forEach(p=>m.add(p.r*C+p.c));const vg=[{r,c}];for(let i=r+1;i<R&&this.g[i][c]===v;i++)vg.push({r:i,c});if(vg.length>=3)vg.forEach(p=>m.add(p.r*C+p.c))}
 const jk=new Set();m.forEach(k=>{const r=k/C|0,c=k%C;[[r-1,c],[r+1,c],[r,c-1],[r,c+1]].forEach(([nr,nc])=>{if(nr>=0&&nr<R&&nc>=0&&nc<C&&this.g[nr][nc]===99)jk.add(nr*C+nc)})});jk.forEach(k=>m.add(k));
 if(m.size>0){this.match=m;this.matchT=performance.now();if(this.chain===0)Sound.match();else Sound.chain(this.chain)}}
@@ -588,7 +587,7 @@ procMatch(now){if(this.match.size===0)return null;if(now-this.matchT<MATCH_T)ret
 checkChainReset(){if(this.chain>0&&!this.falling()&&this.match.size===0&&!this.proc){this.chain=0;return true}return false}
 doRise(dt,riseSpeed){if(this.match.size>0||this.proc||this.falling())return false;this.rise+=riseSpeed*dt/1000;if(this.rise>=this.ch){this.rise-=this.ch;return this.addLine()}return false}
 addLine(){for(let c=0;c<C;c++)if(this.g[0][c]>=0)return true;for(let r=0;r<R-1;r++)for(let c=0;c<C;c++)this.g[r][c]=this.g[r+1][c];for(let c=0;c<C;c++)this.g[R-1][c]=this.randColor();this.noMatch();if(this.curR>0)this.curR--;return false}
-addJunk(n){for(let i=0;i<n;i++){const c=this.rng?this.rng.nextInt(C):Math.floor(Math.random()*C);for(let r=R-1;r>=0;r--)if(this.g[r][c]===-1){this.g[r][c]=99;this.addAnim(r,c,'junk',120);break}}}
+addJunk(n){for(let i=0;i<n;i++){const c=this.rng?this.rng.nextInt(C):Math.floor(Math.random()*C);for(let r=0;r<R;r++)if(this.g[r][c]>=0&&this.g[r][c]!==99){this.g[r][c]=99;this.addAnim(r,c,'junk',120);break}}}
 danger(){for(let c=0;c<C;c++)if(this.g[0][c]>=0||this.g[1][c]>=0)return true;return false}
 draw(now,showCursor){const x=this.x,w=this.cw,h=this.ch;x.clearRect(0,0,this.cv.width/devicePixelRatio,this.cv.height/devicePixelRatio);
 
@@ -603,24 +602,20 @@ for(let c=1;c<C;c++){x.beginPath();x.moveTo(c*w,0);x.lineTo(c*w,R*h);x.stroke()}
 this.anim=this.anim.filter(a=>now-a.st<a.dur);
 
 for(let r=0;r<R;r++)for(let c=0;c<C;c++){const v=this.g[r][c];if(v<0)continue;let px=c*w,py=r*h-this.rise,sc=1,al=1;const an=this.getAnim(r,c);
-if(an){const pr=(now-an.st)/an.dur,ez=1-Math.pow(1-Math.min(pr,1),2.5);if(an.tp==='swap')px=(an.fc+(c-an.fc)*ez)*w;else if(an.tp==='fall')py=(an.fr+(r-an.fr)*ez)*h-this.rise;else if(an.tp==='pop'){sc=1-.5*pr;al=1-pr}else if(an.tp==='junk'){sc=.3+.7*ez;al=ez}}
+if(an){const pr=(now-an.st)/an.dur,ez=1-Math.pow(1-Math.min(pr,1),2.5);if(an.tp==='swap'){px=(an.fc+(c-an.fc)*ez)*w;py=(an.fr+(r-an.fr)*ez)*h-this.rise}else if(an.tp==='fall')py=(an.fr+(r-an.fr)*ez)*h-this.rise;else if(an.tp==='pop'){sc=1-.5*pr;al=1-pr}else if(an.tp==='junk'){sc=.3+.7*ez;al=ez}}
 if(this.match.has(r*C+c)&&!an){sc=1+.1*Math.sin(now/40);al=.6+.4*Math.sin(now/60)}
 this.block(x,px,py,w,h,v,sc,al)}
 
-// Draw cursor
-if(showCursor&&this.main){
-const cx=this.curC*w,cy=this.curR*h-this.rise;
-const pulse=.5+.5*Math.sin(now/200);
-x.strokeStyle='rgba(255,255,255,'+(0.4+0.4*pulse)+')';
-x.lineWidth=2;
-x.setLineDash([4,3]);
-x.beginPath();x.roundRect(cx+1,cy+1,w*2-2,h-2,4);x.stroke();
-x.setLineDash([]);
-// Small arrows
-x.fillStyle='rgba(255,255,255,'+(0.3+0.3*pulse)+')';
-const mid=cy+h/2;
-// Left arrow
-x.beginPath();x.moveTo(cx+w-3,mid-4);x.lineTo(cx+w+3,mid);x.lineTo(cx+w-3,mid+4);x.closePath();x.fill();
+// Draw selection highlight
+if(showCursor&&this.main&&this.sel){
+const sx=this.sel.c*w,sy=this.sel.r*h-this.rise;
+const pulse=.5+.5*Math.sin(now/150);
+x.strokeStyle='rgba(255,255,255,'+(0.6+0.4*pulse)+')';
+x.lineWidth=3;
+x.beginPath();x.roundRect(sx+2,sy+2,w-4,h-4,5);x.stroke();
+x.strokeStyle='rgba(0,245,255,'+(0.3+0.3*pulse)+')';
+x.lineWidth=1;
+x.beginPath();x.roundRect(sx+1,sy+1,w-2,h-2,6);x.stroke();
 }
 
 // Draw particles
@@ -642,7 +637,7 @@ x.globalAlpha=1}}
 // ============ CPU ============
 const CPU={diff:'normal',delays:{easy:600,normal:400,hard:200},accuracy:{easy:.4,normal:.7,hard:.95},
 setDiff(d){this.diff=d;document.querySelectorAll('.diff-btn').forEach(b=>b.classList.toggle('active',b.dataset.diff===d))},
-async think(b){const delay=this.delays[this.diff]||400;await new Promise(r=>setTimeout(r,delay+Math.random()*100));if(b.falling()||b.match.size>0)return null;const mv=[];for(let r=0;r<R;r++)for(let c=0;c<C-1;c++){if(!b.canSwap(r,c,c+1))continue;const v1=b.g[r][c],v2=b.g[r][c+1];b.g[r][c]=v2;b.g[r][c+1]=v1;const s=this.eval(b);b.g[r][c]=v1;b.g[r][c+1]=v2;if(s>0)mv.push({r,c,s})}if(!mv.length)return null;mv.sort((a,b)=>b.s-a.s);const acc=this.accuracy[this.diff]||.7;return Math.random()<acc?mv[0]:mv[Math.random()*Math.min(3,mv.length)|0]},
+async think(b){const delay=this.delays[this.diff]||400;await new Promise(r=>setTimeout(r,delay+Math.random()*100));if(b.falling()||b.match.size>0)return null;const mv=[];const dirs=[[0,1],[1,0]];for(let r=0;r<R;r++)for(let c=0;c<C;c++)for(const[dr,dc]of dirs){const r2=r+dr,c2=c+dc;if(!b.canSwap(r,c,r2,c2))continue;const v1=b.g[r][c],v2=b.g[r2][c2];b.g[r][c]=v2;b.g[r2][c2]=v1;const s=this.eval(b);b.g[r][c]=v1;b.g[r2][c2]=v2;if(s>0)mv.push({r1:r,c1:c,r2,c2,s})}if(!mv.length)return null;mv.sort((a,b)=>b.s-a.s);const acc=this.accuracy[this.diff]||.7;return Math.random()<acc?mv[0]:mv[Math.random()*Math.min(3,mv.length)|0]},
 eval(b){let s=0;for(let r=0;r<R;r++)for(let c=0;c<C;c++){const v=b.g[r][c];if(v<0||v===99)continue;let h=1,vt=1;for(let i=c+1;i<C&&b.g[r][i]===v;i++)h++;for(let i=r+1;i<R&&b.g[i][c]===v;i++)vt++;if(h>=3)s+=h*10;if(vt>=3)s+=vt*10;
 // Hard CPU considers chain potential
 if(this.diff==='hard'){if(h===2)s+=3;if(vt===2)s+=3;if(r<=2)s-=5}}return s}};
@@ -689,9 +684,6 @@ UI.$('chain1').classList.remove('show');
 UI.$('warn1').classList.remove('show');
 UI.$('warn2').classList.remove('show');
 UI.$('junk1').classList.remove('show');
-this.speedLevel=1;
-this.riseSpeed=BASE_RISE;
-UI.$('speedLvl').textContent='1';
 UI.$('gameTimer').textContent='0:00';
 await this.countdown();
 this.run=true;
@@ -711,57 +703,43 @@ const elapsed=Math.floor((Date.now()-this.gameStart)/1000);
 const m=Math.floor(elapsed/60);
 const s=elapsed%60;
 UI.$('gameTimer').textContent=m+':'+(s<10?'0':'')+s;
-// Speed increase every 30 seconds
-const newLevel=Math.min(10,1+Math.floor(elapsed/30));
-if(newLevel>this.speedLevel){
-this.speedLevel=newLevel;
-this.riseSpeed=BASE_RISE*(1+(newLevel-1)*0.15);
-UI.$('speedLvl').textContent=newLevel;
-Sound.speedUp();
-}
 },1000);
 },
 
 setupInput(){
 this.inputSet=true;
 const cv=UI.$('cv1');
-let ts=null;
 const getCell=(cx,cy)=>{const r=cv.getBoundingClientRect(),x=cx-r.left,y=cy-r.top+(this.board1?this.board1.rise:0);return{c:Math.max(0,Math.min(C-1,x/(r.width/C)|0)),r:Math.max(0,Math.min(R-1,y/(r.height/R)|0))}};
-const onS=e=>{if(!this.run||this.paused)return;e.preventDefault();const pt=e.touches?e.touches[0]:e,cell=getCell(pt.clientX,pt.clientY);ts={...cell,x:pt.clientX,y:pt.clientY};
-// Update cursor to touch position
-if(this.board1){this.board1.curR=cell.r;this.board1.curC=Math.min(cell.c,C-2)}};
-const onE=e=>{if(!this.run||this.paused||!ts){ts=null;return}e.preventDefault();const pt=e.changedTouches?e.changedTouches[0]:e,dx=pt.clientX-ts.x,dy=pt.clientY-ts.y;
-if(Math.abs(dx)>25&&Math.abs(dx)>Math.abs(dy)){
-const dir=dx>0?1:-1,tc=ts.c+dir;
-if(tc>=0&&tc<C&&this.board1.doSwap(ts.r,ts.c,tc)){
-if(this.mode==='online')Online.sendMove(ts.r,ts.c,tc);
+const onTap=(cx,cy)=>{
+if(!this.run||this.paused||!this.board1)return;
+const b=this.board1,cell=getCell(cx,cy);
+if(b.sel){
+const sr=b.sel.r,sc=b.sel.c,tr=cell.r,tc=cell.c;
+if(Math.abs(sr-tr)+Math.abs(sc-tc)===1){
+if(b.doSwap(sr,sc,tr,tc)){
+if(this.mode==='online')Online.sendMove(sr,sc,tr,tc);
 }
-}
-ts=null};
-cv.addEventListener('touchstart',onS,{passive:false});
-cv.addEventListener('touchend',onE,{passive:false});
-cv.addEventListener('mousedown',onS);
-cv.addEventListener('mouseup',onE);
+b.sel=null;
+}else if(sr===tr&&sc===tc){b.sel=null}
+else{b.sel={r:cell.r,c:cell.c};Sound.cursor()}
+}else{b.sel={r:cell.r,c:cell.c};Sound.cursor()}
+};
+let touchStart=null;
+cv.addEventListener('touchstart',e=>{if(!this.run||this.paused)return;e.preventDefault();const pt=e.touches[0];touchStart={x:pt.clientX,y:pt.clientY}},{passive:false});
+cv.addEventListener('touchend',e=>{if(!this.run||this.paused||!touchStart)return;e.preventDefault();const pt=e.changedTouches[0];const dx=pt.clientX-touchStart.x,dy=pt.clientY-touchStart.y;if(Math.abs(dx)<15&&Math.abs(dy)<15){onTap(touchStart.x,touchStart.y)}touchStart=null},{passive:false});
+cv.addEventListener('click',e=>{if(!this.run||this.paused)return;e.preventDefault();onTap(e.clientX,e.clientY)});
 
 // Keyboard controls
 document.addEventListener('keydown',e=>{
 if(!this.run||this.paused||!this.board1)return;
 const b=this.board1;
 switch(e.key){
-case'ArrowUp':e.preventDefault();b.curR=Math.max(0,b.curR-1);Sound.cursor();break;
-case'ArrowDown':e.preventDefault();b.curR=Math.min(R-1,b.curR+1);Sound.cursor();break;
-case'ArrowLeft':e.preventDefault();b.curC=Math.max(0,b.curC-1);Sound.cursor();break;
-case'ArrowRight':e.preventDefault();b.curC=Math.min(C-2,b.curC+1);Sound.cursor();break;
-case'z':case'Z':{
-const c1=b.curC,c2=c1+1;
-if(b.doSwap(b.curR,c1,c2)&&this.mode==='online')Online.sendMove(b.curR,c1,c2);
-break;
-}
-case'x':case'X':{
-const c1=b.curC+1,c2=b.curC;
-if(b.doSwap(b.curR,c1,c2)&&this.mode==='online')Online.sendMove(b.curR,c1,c2);
-break;
-}
+case'ArrowUp':e.preventDefault();if(b.sel){const nr=b.sel.r-1;if(nr>=0&&b.doSwap(b.sel.r,b.sel.c,nr,b.sel.c)){if(this.mode==='online')Online.sendMove(b.sel.r,b.sel.c,nr,b.sel.c);b.sel=null}else if(nr>=0){b.sel={r:nr,c:b.sel.c};Sound.cursor()}}else{b.curR=Math.max(0,b.curR-1);Sound.cursor()}break;
+case'ArrowDown':e.preventDefault();if(b.sel){const nr=b.sel.r+1;if(nr<R&&b.doSwap(b.sel.r,b.sel.c,nr,b.sel.c)){if(this.mode==='online')Online.sendMove(b.sel.r,b.sel.c,nr,b.sel.c);b.sel=null}else if(nr<R){b.sel={r:nr,c:b.sel.c};Sound.cursor()}}else{b.curR=Math.min(R-1,b.curR+1);Sound.cursor()}break;
+case'ArrowLeft':e.preventDefault();if(b.sel){const nc=b.sel.c-1;if(nc>=0&&b.doSwap(b.sel.r,b.sel.c,b.sel.r,nc)){if(this.mode==='online')Online.sendMove(b.sel.r,b.sel.c,b.sel.r,nc);b.sel=null}else if(nc>=0){b.sel={r:b.sel.r,c:nc};Sound.cursor()}}else{b.curC=Math.max(0,b.curC-1);Sound.cursor()}break;
+case'ArrowRight':e.preventDefault();if(b.sel){const nc=b.sel.c+1;if(nc<C&&b.doSwap(b.sel.r,b.sel.c,b.sel.r,nc)){if(this.mode==='online')Online.sendMove(b.sel.r,b.sel.c,b.sel.r,nc);b.sel=null}else if(nc<C){b.sel={r:b.sel.r,c:nc};Sound.cursor()}}else{b.curC=Math.min(C-1,b.curC+1);Sound.cursor()}break;
+case'z':case'Z':case'Enter':{b.sel=b.sel?null:{r:b.curR,c:b.curC};Sound.cursor();break}
+case'x':case'X':{b.sel=null;Sound.cursor();break}
 case'Escape':this.pause();break;
 }
 });
@@ -803,12 +781,6 @@ else this.board2.junk+=res.jn;
 if(this.mode==='online')Online.sendScore(this.board1.sc);
 }
 
-const go1=this.board1.doRise(dt,this.riseSpeed);
-if(go1){
-if(this.mode==='online')Online.sendGameEnd(false);
-this.gameOver(2);
-return;
-}
 
 if(!this.board1.falling()&&this.board1.match.size===0&&!this.board1.proc&&this.board1.junk>0){
 this.board1.addJunk(this.board1.junk);
@@ -836,8 +808,6 @@ if(res2.jn>0)this.board1.junk+=res2.jn;
 if(res2.chain>1)this.showCombo(2,res2.chain);
 }
 
-const go2=this.board2.doRise(dt,this.riseSpeed);
-if(go2){this.gameOver(1);return}
 
 if(!this.board2.falling()&&this.board2.match.size===0&&!this.board2.proc&&this.board2.junk>0){
 this.board2.addJunk(this.board2.junk);
@@ -855,8 +825,6 @@ UI.$('chain1').textContent=this.board1.chain+'x CHAIN';
 UI.$('chain1').classList.add('show');
 }
 
-UI.$('warn1').classList.toggle('show',this.board1.danger());
-if(this.mode!=='online')UI.$('warn2').classList.toggle('show',this.board2.danger());
 }
 
 this.board1.draw(now,true);
@@ -865,7 +833,7 @@ if(this.mode!=='online')this.board2.draw(now,false);
 this.raf=requestAnimationFrame(()=>this.loop());
 },
 
-async runCPU(){while(this.run&&this.mode==='cpu'){if(!this.paused){const mv=await CPU.think(this.board2);if(mv&&this.run&&!this.paused)this.board2.doSwap(mv.r,mv.c,mv.c+1)}await new Promise(r=>setTimeout(r,100))}},
+async runCPU(){while(this.run&&this.mode==='cpu'){if(!this.paused){const mv=await CPU.think(this.board2);if(mv&&this.run&&!this.paused)this.board2.doSwap(mv.r1,mv.c1,mv.r2,mv.c2)}await new Promise(r=>setTimeout(r,100))}},
 
 showCombo(p,n){const e=UI.$('combo'+p);e.textContent=n+'x CHAIN!';e.classList.remove('show');void e.offsetWidth;e.classList.add('show');setTimeout(()=>e.classList.remove('show'),800)},
 
