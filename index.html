@@ -257,6 +257,7 @@ match(){this.play(800,.1,.06);this.play(1200,.08,.03,'triangle')},
 chain(n){const f=600+n*120;this.play(f,.15,.07);this.play(f*1.5,.1,.04,'triangle')},
 pop(){this.play(300,.04,.03,'square')},
 junkLand(){this.play(150,.15,.08,'sawtooth');this.play(100,.1,.05)},
+junkOffset(){this.play(900,.08,.05);this.play(1100,.06,.03,'triangle')},
 win(){[0,100,200,300,400].forEach((t,i)=>setTimeout(()=>{this.play(800+i*100,.2,.06);this.play(1200+i*100,.15,.03,'triangle')},t))},
 lose(){this.play(300,.4,.06);this.play(200,.5,.04,'sawtooth')},
 cursor(){this.play(600,.03,.02,'triangle')},
@@ -565,7 +566,7 @@ nextInt(max){return Math.floor(this.next()*max)}
 class Board{
 constructor(cvId,main){this.cv=UI.$(cvId);this.x=this.cv.getContext('2d');this.main=main;this.cw=0;this.ch=0;this.rng=null;this.particles=new Particles();this.resize();this.reset()}
 resize(){const r=this.cv.parentElement.getBoundingClientRect(),d=devicePixelRatio||1;this.cv.width=r.width*d;this.cv.height=r.height*d;this.cv.style.width=r.width+'px';this.cv.style.height=r.height+'px';this.x.scale(d,d);this.cw=r.width/C;this.ch=r.height/R;this.pw=r.width;this.ph=r.height}
-reset(){this.g=Array(R).fill(0).map(()=>Array(C).fill(-1));this.rise=0;this.sc=0;this.chain=0;this.maxChain=0;this.junk=0;this.anim=[];this.match=new Set();this.matchT=0;this.proc=false;this.particles=new Particles();this.curR=Math.floor(R/2);this.curC=Math.floor(C/2)}
+reset(){this.g=Array(R).fill(0).map(()=>Array(C).fill(-1));this.rise=0;this.sc=0;this.chain=0;this.maxChain=0;this.chainPanels=0;this.junk=0;this.anim=[];this.match=new Set();this.matchT=0;this.proc=false;this.particles=new Particles();this.curR=Math.floor(R/2);this.curC=Math.floor(C/2)}
 init(seed){
 this.rng=seed!==undefined?new SeededRandom(seed):null;
 for(let r=0;r<R;r++)for(let c=0;c<C;c++)this.g[r][c]=this.randColor();
@@ -583,9 +584,9 @@ gravity(){if(this.falling()||this.match.size>0||this.proc)return;for(let c=0;c<C
 findMatch(){if(this.falling()||this.match.size>0||this.proc)return;const m=new Set();for(let r=0;r<R;r++)for(let c=0;c<C;c++){const v=this.g[r][c];if(v<0||v===99)continue;const hg=[{r,c}];for(let i=c+1;i<C&&this.g[r][i]===v;i++)hg.push({r,c:i});if(hg.length>=3)hg.forEach(p=>m.add(p.r*C+p.c));const vg=[{r,c}];for(let i=r+1;i<R&&this.g[i][c]===v;i++)vg.push({r:i,c});if(vg.length>=3)vg.forEach(p=>m.add(p.r*C+p.c))}
 const jk=new Set();m.forEach(k=>{const r=k/C|0,c=k%C;[[r-1,c],[r+1,c],[r,c-1],[r,c+1]].forEach(([nr,nc])=>{if(nr>=0&&nr<R&&nc>=0&&nc<C&&this.g[nr][nc]===99)jk.add(nr*C+nc)})});jk.forEach(k=>m.add(k));
 if(m.size>0){this.match=m;this.matchT=performance.now();if(this.chain===0)Sound.match();else Sound.chain(this.chain)}}
-procMatch(now){if(this.match.size===0)return null;if(now-this.matchT<MATCH_T)return null;this.proc=true;let cnt=0;this.match.forEach(k=>{const r=k/C|0,c=k%C;if(this.g[r][c]>=0){this.addAnim(r,c,'pop',POP_T);const v=this.g[r][c];const px=c*this.cw+this.cw/2;const py=r*this.ch-this.rise+this.ch/2;if(v<COLORS)this.particles.emit(px,py,CLR[v][0],6);else this.particles.emit(px,py,'#666666',4);Sound.pop();this.g[r][c]=-1;cnt++}});this.chain++;if(this.chain>this.maxChain)this.maxChain=this.chain;const pts=Math.round(cnt*10*Math.pow(this.chain,1.3));this.sc+=pts;let jn=0;if(cnt>=6||this.chain>=2)jn=Math.max(1,((cnt-4)/3|0)+((this.chain-1)/2|0));this.match.clear();this._lastMatchPts=pts;this._lastMatchR=0;this._lastMatchC=0;this.match.forEach||(()=>{});setTimeout(()=>this.proc=false,POP_T+20);return{pts,jn,chain:this.chain}}
-checkChainReset(){if(this.chain>0&&!this.falling()&&this.match.size===0&&!this.proc){this.chain=0;return true}return false}
-hasValidMoves(){if(this.falling()||this.match.size>0||this.proc)return true;const dirs=[[0,1],[1,0]];for(let r=0;r<R;r++)for(let c=0;c<C;c++){const v=this.g[r][c];if(v<0||v===99)continue;for(const[dr,dc]of dirs){const nr=r+dr,nc=c+dc;if(nr>=R||nc>=C)continue;const nv=this.g[nr][nc];if(nv<0||nv===99||nv===v)continue;this.g[r][c]=nv;this.g[nr][nc]=v;const ok=this.isMatch(r,c)||this.isMatch(nr,nc);this.g[r][c]=v;this.g[nr][nc]=nv;if(ok)return true}}return false}
+procMatch(now){if(this.match.size===0)return null;if(now-this.matchT<MATCH_T)return null;this.proc=true;let cnt=0;this.match.forEach(k=>{const r=k/C|0,c=k%C;if(this.g[r][c]>=0){this.addAnim(r,c,'pop',POP_T);const v=this.g[r][c];const px=c*this.cw+this.cw/2;const py=r*this.ch-this.rise+this.ch/2;if(v<COLORS)this.particles.emit(px,py,CLR[v][0],6);else this.particles.emit(px,py,'#666666',4);Sound.pop();this.g[r][c]=-1;cnt++}});this.chain++;this.chainPanels+=cnt;if(this.chain>this.maxChain)this.maxChain=this.chain;const pts=Math.round(cnt*10*Math.pow(this.chain,1.3));this.sc+=pts;let jn=0;if(cnt>=6||this.chain>=2){const base=Math.max(1,((cnt-4)/3|0)+((this.chain-1)/2|0));const chainBonus=this.chain>=2?Math.floor(this.chainPanels/12):0;jn=base+chainBonus}this.match.clear();this._lastMatchPts=pts;this._lastMatchR=0;this._lastMatchC=0;this.match.forEach||(()=>{});setTimeout(()=>this.proc=false,POP_T+20);return{pts,jn,chain:this.chain}}
+checkChainReset(){if(this.chain>0&&!this.falling()&&this.match.size===0&&!this.proc){this.chain=0;this.chainPanels=0;return true}return false}
+hasValidMoves(){if(this.falling()||this.match.size>0||this.proc)return true;const counts=new Array(COLORS).fill(0);for(let r=0;r<R;r++)for(let c=0;c<C;c++){const v=this.g[r][c];if(v>=0&&v<COLORS)counts[v]++}return counts.some(n=>n>=3)}
 doRise(dt,riseSpeed){if(this.match.size>0||this.proc||this.falling())return false;this.rise+=riseSpeed*dt/1000;if(this.rise>=this.ch){this.rise-=this.ch;return this.addLine()}return false}
 addLine(){for(let c=0;c<C;c++)if(this.g[0][c]>=0)return true;for(let r=0;r<R-1;r++)for(let c=0;c<C;c++)this.g[r][c]=this.g[r+1][c];for(let c=0;c<C;c++)this.g[R-1][c]=this.randColor();this.noMatch();if(this.curR>0)this.curR--;return false}
 addJunk(n){for(let i=0;i<n;i++){const c=this.rng?this.rng.nextInt(C):Math.floor(Math.random()*C);for(let r=0;r<R;r++)if(this.g[r][c]>=0&&this.g[r][c]!==99){this.g[r][c]=99;this.addAnim(r,c,'junk',120);break}}}
@@ -766,7 +767,13 @@ const now=performance.now(),dt=Math.min(now-this.lastT,50);
 this.lastT=now;
 
 if(!this.paused){
+// Progressive speed increase: +15% every 30 seconds
+const elapsed=(Date.now()-this.gameStart)/1000;
+this.speedLevel=1+Math.floor(elapsed/30)*0.15;
+this.riseSpeed=BASE_RISE*this.speedLevel;
+
 // Update my board
+if(this.board1.doRise(dt,this.riseSpeed)){if(this.mode==='online')Online.sendGameEnd(false);this.gameOver(2);return}
 this.board1.gravity();
 this.board1.findMatch();
 const res=this.board1.procMatch(now);
@@ -778,8 +785,9 @@ const avgR=matchCells.length>0?matchCells.reduce((a,k)=>a+(k/C|0),0)/matchCells.
 const avgC=matchCells.length>0?matchCells.reduce((a,k)=>a+k%C,0)/matchCells.length:C/2;
 this.showScoreFloat(this.board1,res.pts,avgR,avgC);
 if(res.jn>0){
-if(this.mode==='online')Online.sendJunk(res.jn);
-else this.board2.junk+=res.jn;
+let sendJn=res.jn;
+if(this.board1.junk>0){const off=Math.min(sendJn,this.board1.junk);this.board1.junk-=off;sendJn-=off;Sound.junkOffset()}
+if(sendJn>0){if(this.mode==='online')Online.sendJunk(sendJn);else this.board2.junk+=sendJn}
 }
 if(this.mode==='online')Online.sendScore(this.board1.sc);
 }
@@ -809,11 +817,12 @@ this.gameOver(2);return;
 
 // Update opponent board - only for non-online modes
 if(this.mode!=='online'){
+if(this.board2.doRise(dt,this.riseSpeed)){this.gameOver(1);return}
 this.board2.gravity();
 this.board2.findMatch();
 const res2=this.board2.procMatch(now);
 if(res2){
-if(res2.jn>0)this.board1.junk+=res2.jn;
+if(res2.jn>0){let sendJn2=res2.jn;if(this.board2.junk>0){const off=Math.min(sendJn2,this.board2.junk);this.board2.junk-=off;sendJn2-=off}if(sendJn2>0)this.board1.junk+=sendJn2}
 if(res2.chain>1)this.showCombo(2,res2.chain);
 }
 
@@ -831,6 +840,14 @@ if(!this.board2.hasValidMoves()){this.gameOver(1);return}
 // Update UI
 UI.$('p1Score').textContent=this.board1.sc;
 UI.$('p2Score').textContent=this.mode==='online'?this.oppScore:this.board2.sc;
+
+// Danger warning
+if(this.board1.danger())UI.$('warn1').classList.add('show');else UI.$('warn1').classList.remove('show');
+if(this.mode!=='online'){if(this.board2.danger())UI.$('warn2').classList.add('show');else UI.$('warn2').classList.remove('show')}
+
+// Speed level display
+const lvl=Math.floor(1+Math.floor(elapsed/30));
+UI.$('gameTimer').textContent=this.getElapsedStr()+(lvl>1?' Lv'+lvl:'');
 
 if(this.board1.chain>1){
 UI.$('chain1').textContent=this.board1.chain+'x CHAIN';
