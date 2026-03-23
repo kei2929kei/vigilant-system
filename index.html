@@ -89,6 +89,8 @@ body{font-family:system-ui,sans-serif;background:var(--bg);color:#fff;display:fl
 .junk-indicator{position:absolute;top:10px;right:10px;background:rgba(255,71,87,.9);color:#fff;padding:3px 8px;border-radius:6px;font-family:'Orbitron',monospace;font-size:11px;font-weight:700;display:none;z-index:10;animation:junkPulse .5s ease-in-out infinite}
 .junk-indicator.show{display:block}
 @keyframes junkPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.1)}}
+.junk-timer-bar{position:absolute;top:0;left:0;height:4px;background:linear-gradient(90deg,var(--red),var(--gold));z-index:11;transition:width .1s linear;border-radius:0 2px 2px 0;display:none}
+.junk-timer-bar.show{display:block}
 .boards{flex:1;display:flex;gap:8px;min-height:0}
 .board-wrap{position:relative;border-radius:12px;overflow:hidden;background:#0d0d20}
 .board-wrap.main{flex:3;border:2px solid rgba(0,245,255,.3)}
@@ -138,7 +140,6 @@ body{font-family:system-ui,sans-serif;background:var(--bg);color:#fff;display:fl
 <button class="btn online" onclick="Online.showMenu()">ONLINE BATTLE</button>
 <div class="divider">OFFLINE</div>
 <button class="btn primary" onclick="Game.startVsCPU()">VS CPU</button>
-<button class="btn secondary" onclick="Game.startLocal()">2P LOCAL</button>
 </div>
 <div class="settings">
 <div class="setting"><span>CPU LEVEL</span>
@@ -215,7 +216,7 @@ body{font-family:system-ui,sans-serif;background:var(--bg);color:#fff;display:fl
 <div class="info-box"><div class="info-label">TIME</div><div class="info-val" id="gameTimer">0:00</div></div>
 </div>
 <div class="boards">
-<div class="board-wrap main"><div class="danger-zone"></div><canvas id="cv1"></canvas><div class="chain-display" id="chain1"></div><div class="combo-text" id="combo1"></div><div class="warning-overlay" id="warn1"></div><div class="junk-indicator" id="junk1"></div></div>
+<div class="board-wrap main"><div class="danger-zone"></div><canvas id="cv1"></canvas><div class="chain-display" id="chain1"></div><div class="combo-text" id="combo1"></div><div class="warning-overlay" id="warn1"></div><div class="junk-indicator" id="junk1"></div><div class="junk-timer-bar" id="junkBar1"></div></div>
 <div class="board-wrap sub"><div class="danger-zone"></div><canvas id="cv2"></canvas><div class="combo-text" id="combo2"></div><div class="warning-overlay" id="warn2"></div></div>
 </div>
 </div>
@@ -239,7 +240,7 @@ const firebaseConfig = {
 };
 
 // ============ CONSTANTS ============
-const R=8,C=6,COLORS=5,BASE_RISE=12,FALL_T=150,SWAP_T=80,MATCH_T=200,POP_T=120;
+const R=8,C=6,COLORS=5,BASE_RISE=12,FALL_T=150,SWAP_T=80,MATCH_T=200,POP_T=120,JUNK_DELAY=6000;
 const CLR=[['#ff4757','#ff6b81'],['#2ed573','#7bed9f'],['#ffa502','#ffda79'],['#3742fa','#70a1ff'],['#00d2d3','#81ecec']];
 const SYM=['♥','♦','★','●','▲'];
 
@@ -489,7 +490,7 @@ if(m&&Game.board2)Game.board2.doSwap(m.r1,m.c1,m.r2,m.c2);
 const junkRef=this.gameRef.child(myKey+'Junk');
 this.addListener(junkRef,'child_added',snap=>{
 const j=snap.val();
-if(j&&Game.board1){Game.board1.addJunk(j.n);Sound.junkLand()}
+if(j&&Game.board1){Game.board1.queueJunk(j.n,performance.now())}
 });
 
 const scoreRef=this.gameRef.child(oppKey+'Score');
@@ -565,7 +566,10 @@ nextInt(max){return Math.floor(this.next()*max)}
 class Board{
 constructor(cvId,main){this.cv=UI.$(cvId);this.x=this.cv.getContext('2d');this.main=main;this.cw=0;this.ch=0;this.rng=null;this.particles=new Particles();this.resize();this.reset()}
 resize(){const r=this.cv.parentElement.getBoundingClientRect(),d=devicePixelRatio||1;this.cv.width=r.width*d;this.cv.height=r.height*d;this.cv.style.width=r.width+'px';this.cv.style.height=r.height+'px';this.x.scale(d,d);this.cw=r.width/C;this.ch=r.height/R;this.pw=r.width;this.ph=r.height}
-reset(){this.g=Array(R).fill(0).map(()=>Array(C).fill(-1));this.rise=0;this.sc=0;this.chain=0;this.maxChain=0;this.junk=0;this.anim=[];this.match=new Set();this.matchT=0;this.proc=false;this.particles=new Particles();this.curR=Math.floor(R/2);this.curC=Math.floor(C/2)}
+reset(){this.g=Array(R).fill(0).map(()=>Array(C).fill(-1));this.rise=0;this.sc=0;this.chain=0;this.maxChain=0;this.junk=0;this.pendingJunk=0;this.pendingJunkTime=0;this.anim=[];this.match=new Set();this.matchT=0;this.proc=false;this.particles=new Particles();this.curR=Math.floor(R/2);this.curC=Math.floor(C/2)}
+queueJunk(n,now){this.pendingJunk+=n;if(this.pendingJunkTime===0)this.pendingJunkTime=now}
+counterJunk(n){const cancel=Math.min(n,this.pendingJunk);this.pendingJunk-=cancel;if(this.pendingJunk<=0){this.pendingJunk=0;this.pendingJunkTime=0}return n-cancel}
+flushPendingJunk(now){if(this.pendingJunk>0&&this.pendingJunkTime>0&&now-this.pendingJunkTime>=JUNK_DELAY){const n=this.pendingJunk;this.pendingJunk=0;this.pendingJunkTime=0;return n}return 0}
 init(seed){
 this.rng=seed!==undefined?new SeededRandom(seed):null;
 for(let r=0;r<R;r++)for(let c=0;c<C;c++)this.g[r][c]=this.randColor();
@@ -585,7 +589,10 @@ const jk=new Set();m.forEach(k=>{const r=k/C|0,c=k%C;[[r-1,c],[r+1,c],[r,c-1],[r
 if(m.size>0){this.match=m;this.matchT=performance.now();if(this.chain===0)Sound.match();else Sound.chain(this.chain)}}
 procMatch(now){if(this.match.size===0)return null;if(now-this.matchT<MATCH_T)return null;this.proc=true;let cnt=0;this.match.forEach(k=>{const r=k/C|0,c=k%C;if(this.g[r][c]>=0){this.addAnim(r,c,'pop',POP_T);const v=this.g[r][c];const px=c*this.cw+this.cw/2;const py=r*this.ch-this.rise+this.ch/2;if(v<COLORS)this.particles.emit(px,py,CLR[v][0],6);else this.particles.emit(px,py,'#666666',4);Sound.pop();this.g[r][c]=-1;cnt++}});this.chain++;if(this.chain>this.maxChain)this.maxChain=this.chain;const pts=Math.round(cnt*10*Math.pow(this.chain,1.3));this.sc+=pts;let jn=0;if(cnt>=6||this.chain>=2)jn=Math.max(1,((cnt-4)/3|0)+((this.chain-1)/2|0));this.match.clear();this._lastMatchPts=pts;this._lastMatchR=0;this._lastMatchC=0;this.match.forEach||(()=>{});setTimeout(()=>this.proc=false,POP_T+20);return{pts,jn,chain:this.chain}}
 checkChainReset(){if(this.chain>0&&!this.falling()&&this.match.size===0&&!this.proc){this.chain=0;return true}return false}
-hasValidMoves(){if(this.falling()||this.match.size>0||this.proc)return true;const dirs=[[0,1],[1,0]];for(let r=0;r<R;r++)for(let c=0;c<C;c++){const v=this.g[r][c];if(v<0||v===99)continue;for(const[dr,dc]of dirs){const nr=r+dr,nc=c+dc;if(nr>=R||nc>=C)continue;const nv=this.g[nr][nc];if(nv<0||nv===99||nv===v)continue;this.g[r][c]=nv;this.g[nr][nc]=v;const ok=this.isMatch(r,c)||this.isMatch(nr,nc);this.g[r][c]=v;this.g[nr][nc]=nv;if(ok)return true}}return false}
+hasValidMoves(){if(this.falling()||this.match.size>0||this.proc)return true;
+// Check if any existing matches are already on the board
+for(let r=0;r<R;r++)for(let c=0;c<C;c++){const v=this.g[r][c];if(v>=0&&v!==99&&this.isMatch(r,c))return true}
+const dirs=[[0,1],[1,0]];for(let r=0;r<R;r++)for(let c=0;c<C;c++){const v=this.g[r][c];if(v<0||v===99)continue;for(const[dr,dc]of dirs){const nr=r+dr,nc=c+dc;if(nr>=R||nc>=C)continue;const nv=this.g[nr][nc];if(nv<0||nv===99||nv===v)continue;this.g[r][c]=nv;this.g[nr][nc]=v;const ok=this.isMatch(r,c)||this.isMatch(nr,nc);this.g[r][c]=v;this.g[nr][nc]=nv;if(ok)return true}}return false}
 doRise(dt,riseSpeed){if(this.match.size>0||this.proc||this.falling())return false;this.rise+=riseSpeed*dt/1000;if(this.rise>=this.ch){this.rise-=this.ch;return this.addLine()}return false}
 addLine(){for(let c=0;c<C;c++)if(this.g[0][c]>=0)return true;for(let r=0;r<R-1;r++)for(let c=0;c<C;c++)this.g[r][c]=this.g[r+1][c];for(let c=0;c<C;c++)this.g[R-1][c]=this.randColor();this.noMatch();if(this.curR>0)this.curR--;return false}
 addJunk(n){for(let i=0;i<n;i++){const c=this.rng?this.rng.nextInt(C):Math.floor(Math.random()*C);for(let r=0;r<R;r++)if(this.g[r][c]>=0&&this.g[r][c]!==99){this.g[r][c]=99;this.addAnim(r,c,'junk',120);break}}}
@@ -635,12 +642,54 @@ x.fillStyle='rgba(255,255,255,.9)';x.font='bold '+(this.main?14:10)*sc+'px sans-
 x.globalAlpha=1}}
 
 // ============ CPU ============
-const CPU={diff:'normal',delays:{easy:600,normal:400,hard:200},accuracy:{easy:.4,normal:.7,hard:.95},
+const CPU={diff:'normal',delays:{easy:600,normal:300,hard:150},accuracy:{easy:.4,normal:.8,hard:1.0},
 setDiff(d){this.diff=d;document.querySelectorAll('.diff-btn').forEach(b=>b.classList.toggle('active',b.dataset.diff===d))},
-async think(b){const delay=this.delays[this.diff]||400;await new Promise(r=>setTimeout(r,delay+Math.random()*100));if(b.falling()||b.match.size>0||b.proc)return null;const mv=[];const dirs=[[0,1],[1,0]];for(let r=0;r<R;r++)for(let c=0;c<C;c++)for(const[dr,dc]of dirs){const r2=r+dr,c2=c+dc;if(!b.canSwap(r,c,r2,c2))continue;const v1=b.g[r][c],v2=b.g[r2][c2];b.g[r][c]=v2;b.g[r2][c2]=v1;const s=this.eval(b);b.g[r][c]=v1;b.g[r2][c2]=v2;mv.push({r1:r,c1:c,r2,c2,s})}if(!mv.length)return null;const good=mv.filter(m=>m.s>0);if(good.length>0){good.sort((a,b)=>b.s-a.s);const acc=this.accuracy[this.diff]||.7;return Math.random()<acc?good[0]:good[Math.random()*Math.min(3,good.length)|0]}return mv[Math.random()*mv.length|0]},
-eval(b){let s=0;for(let r=0;r<R;r++)for(let c=0;c<C;c++){const v=b.g[r][c];if(v<0||v===99)continue;let h=1,vt=1;for(let i=c+1;i<C&&b.g[r][i]===v;i++)h++;for(let i=r+1;i<R&&b.g[i][c]===v;i++)vt++;if(h>=3)s+=h*10;if(vt>=3)s+=vt*10;
-// Hard CPU considers chain potential
-if(this.diff==='hard'){if(h===2)s+=3;if(vt===2)s+=3;if(r<=2)s-=5}}return s}};
+async think(b){const delay=this.delays[this.diff]||300;await new Promise(r=>setTimeout(r,delay+Math.random()*80));if(b.falling()||b.match.size>0||b.proc)return null;const mv=[];const dirs=[[0,1],[1,0]];for(let r=0;r<R;r++)for(let c=0;c<C;c++)for(const[dr,dc]of dirs){const r2=r+dr,c2=c+dc;if(!b.canSwap(r,c,r2,c2))continue;const v1=b.g[r][c],v2=b.g[r2][c2];b.g[r][c]=v2;b.g[r2][c2]=v1;const s=this.eval(b);b.g[r][c]=v1;b.g[r2][c2]=v2;mv.push({r1:r,c1:c,r2,c2,s})}if(!mv.length)return null;const good=mv.filter(m=>m.s>0);if(good.length>0){good.sort((a,b)=>b.s-a.s);const acc=this.accuracy[this.diff]||.8;return Math.random()<acc?good[0]:good[Math.random()*Math.min(3,good.length)|0]}return mv[Math.random()*mv.length|0]},
+eval(b){let s=0;
+// Count matches and chain setups
+for(let r=0;r<R;r++)for(let c=0;c<C;c++){const v=b.g[r][c];if(v<0||v===99)continue;
+let h=1,vt=1;
+for(let i=c+1;i<C&&b.g[r][i]===v;i++)h++;
+for(let i=r+1;i<R&&b.g[i][c]===v;i++)vt++;
+if(h>=3)s+=h*12;
+if(vt>=3)s+=vt*12;
+// Chain setup: pairs that are one move from matching
+if(h===2)s+=5;
+if(vt===2)s+=5;
+// Prioritize clearing junk blocks by matching adjacent to them
+if(h>=3||vt>=3){
+[[r-1,c],[r+1,c],[r,c-1],[r,c+1]].forEach(([nr,nc])=>{
+if(nr>=0&&nr<R&&nc>=0&&nc<C&&b.g[nr][nc]===99)s+=15});
+}
+if(this.diff==='hard'||this.diff==='normal'){
+// Penalize filling top rows
+if(r<=1)s-=8;
+// Bonus for matches lower on board (more cascade potential)
+if((h>=3||vt>=3)&&r>=4)s+=6;
+// Look for cascade potential: would gravity after this match create new pairs?
+if(h>=3||vt>=3)s+=this.cascadeBonus(b,r,c);
+}}
+// Counter-attack awareness: prioritize matching when pending junk exists
+if(b.pendingJunk>0)s=Math.round(s*1.5);
+return s},
+cascadeBonus(b,r,c){
+let bonus=0;
+// Check if columns above matched cells have same-color blocks that would fall together
+for(let dc=-1;dc<=1;dc++){
+const nc=c+dc;
+if(nc<0||nc>=C)continue;
+const colors={};
+for(let nr=0;nr<R;nr++){
+const v=b.g[nr][nc];
+if(v>=0&&v!==99){colors[v]=(colors[v]||0)+1}
+}
+for(const cnt of Object.values(colors)){
+if(cnt>=3)bonus+=8;
+else if(cnt===2)bonus+=3;
+}
+}
+return bonus
+}};
 
 // ============ GAME ============
 const Game={board1:null,board2:null,mode:null,run:false,paused:false,lastT:0,raf:null,hi:0,inputSet:false,oppScore:0,gameStart:0,speedLevel:1,riseSpeed:BASE_RISE,timerInterval:null,
@@ -648,7 +697,6 @@ const Game={board1:null,board2:null,mode:null,run:false,paused:false,lastT:0,raf
 init(){this.hi=+localStorage.getItem('pz_hi')||0;UI.$('hiScore').textContent=this.hi;window.addEventListener('resize',()=>{if(this.board1)this.board1.resize();if(this.board2)this.board2.resize()})},
 
 async startVsCPU(){Sound.init();this.mode='cpu';UI.$('p1Label').textContent='YOU';UI.$('p2Label').textContent='CPU';await this.start()},
-async startLocal(){Sound.init();this.mode='local';UI.$('p1Label').textContent='P1';UI.$('p2Label').textContent='P2';await this.start()},
 
 async startOnline(isHost,seed){
 Sound.init();
@@ -778,12 +826,19 @@ const avgR=matchCells.length>0?matchCells.reduce((a,k)=>a+(k/C|0),0)/matchCells.
 const avgC=matchCells.length>0?matchCells.reduce((a,k)=>a+k%C,0)/matchCells.length:C/2;
 this.showScoreFloat(this.board1,res.pts,avgR,avgC);
 if(res.jn>0){
-if(this.mode==='online')Online.sendJunk(res.jn);
-else this.board2.junk+=res.jn;
+// Counter-attack: player's chains cancel pending junk first
+const remaining=this.board1.counterJunk(res.jn);
+if(remaining>0){
+if(this.mode==='online')Online.sendJunk(remaining);
+else this.board2.queueJunk(remaining,now);
+}
 }
 if(this.mode==='online')Online.sendScore(this.board1.sc);
 }
 
+// Flush pending junk after delay expires
+const flushed1=this.board1.flushPendingJunk(now);
+if(flushed1>0){this.board1.addJunk(flushed1);Sound.junkLand()}
 
 if(!this.board1.falling()&&this.board1.match.size===0&&!this.board1.proc&&this.board1.junk>0){
 this.board1.addJunk(this.board1.junk);
@@ -791,12 +846,22 @@ Sound.junkLand();
 this.board1.junk=0;
 }
 
-// Junk indicator
-if(this.board1.junk>0){
-UI.$('junk1').textContent='JUNK x'+this.board1.junk;
+// Junk indicator (pending + immediate)
+const totalJunk1=this.board1.junk+this.board1.pendingJunk;
+if(totalJunk1>0){
+UI.$('junk1').textContent='JUNK x'+totalJunk1;
 UI.$('junk1').classList.add('show');
 }else{
 UI.$('junk1').classList.remove('show');
+}
+// Pending junk timer bar
+if(this.board1.pendingJunk>0&&this.board1.pendingJunkTime>0){
+const elapsed=now-this.board1.pendingJunkTime;
+const pct=Math.min(100,elapsed/JUNK_DELAY*100);
+UI.$('junkBar1').style.width=pct+'%';
+UI.$('junkBar1').classList.add('show');
+}else{
+UI.$('junkBar1').classList.remove('show');
 }
 
 if(this.board1.checkChainReset())UI.$('chain1').classList.remove('show');
@@ -813,10 +878,17 @@ this.board2.gravity();
 this.board2.findMatch();
 const res2=this.board2.procMatch(now);
 if(res2){
-if(res2.jn>0)this.board1.junk+=res2.jn;
+if(res2.jn>0){
+// Counter-attack: opponent's chains cancel their pending junk first
+const remaining2=this.board2.counterJunk(res2.jn);
+if(remaining2>0)this.board1.queueJunk(remaining2,now);
+}
 if(res2.chain>1)this.showCombo(2,res2.chain);
 }
 
+// Flush pending junk after delay expires
+const flushed2=this.board2.flushPendingJunk(now);
+if(flushed2>0){this.board2.addJunk(flushed2);Sound.junkLand()}
 
 if(!this.board2.falling()&&this.board2.match.size===0&&!this.board2.proc&&this.board2.junk>0){
 this.board2.addJunk(this.board2.junk);
@@ -845,7 +917,7 @@ if(this.mode!=='online')this.board2.draw(now,false);
 this.raf=requestAnimationFrame(()=>this.loop());
 },
 
-async runCPU(){while(this.run&&this.mode==='cpu'){if(!this.paused){const mv=await CPU.think(this.board2);if(mv&&this.run&&!this.paused)this.board2.doSwap(mv.r1,mv.c1,mv.r2,mv.c2)}await new Promise(r=>setTimeout(r,100))}},
+async runCPU(){while(this.run&&this.mode==='cpu'){if(!this.paused){const mv=await CPU.think(this.board2);if(mv&&this.run&&!this.paused)this.board2.doSwap(mv.r1,mv.c1,mv.r2,mv.c2)}await new Promise(r=>setTimeout(r,50))}},
 
 showCombo(p,n){const e=UI.$('combo'+p);e.textContent=n+'x CHAIN!';e.classList.remove('show');void e.offsetWidth;e.classList.add('show');setTimeout(()=>e.classList.remove('show'),800)},
 
@@ -863,8 +935,7 @@ this.run=false;
 if(this.raf){cancelAnimationFrame(this.raf);this.raf=null}
 if(this.timerInterval){clearInterval(this.timerInterval);this.timerInterval=null}
 const m=UI.$('endModal'),ti=UI.$('endTitle');
-if(this.mode==='local'){ti.textContent='P'+w+' WINS!';m.className='modal win';Sound.win()}
-else if(w===1){ti.textContent='VICTORY!';m.className='modal win';Sound.win()}
+if(w===1){ti.textContent='VICTORY!';m.className='modal win';Sound.win()}
 else{ti.textContent='GAME OVER';m.className='modal lose';Sound.lose()}
 const oppSc=this.mode==='online'?this.oppScore:this.board2.sc;
 UI.$('statScore').textContent=this.board1.sc;
@@ -906,8 +977,7 @@ UI.show('title');
 restart(){
 UI.$('ovlEnd').classList.remove('active');
 if(this.mode==='online'){Online.cleanup();UI.show('onlineMenu')}
-else if(this.mode==='cpu')this.startVsCPU();
-else this.startLocal();
+else this.startVsCPU();
 },
 
 toTitle(){
